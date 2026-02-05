@@ -105,10 +105,10 @@ Use this template to generate the final safety report for users.
 
 ---
 
-## Layer 3: Sandbox Testing {LAYER3_STATUS}
+## Layer 3: Browser Sandbox {LAYER3_STATUS}
 
-{If suspicious patterns found:}
-For deeper analysis, test this repository in an isolated browser environment:
+{If user selected Layer 3:}
+Test this repository in an isolated browser environment:
 
 **StackBlitz:** https://stackblitz.com/github/{owner}/{repo}
 
@@ -116,8 +116,97 @@ This runs the code in your browser without affecting your computer. Use browser 
 - Network tab: See what URLs the code contacts
 - Console tab: See any errors or suspicious activity
 
-{If no suspicious patterns:}
-Sandbox testing not required - static analysis found no concerning patterns.
+---
+
+## Layer 4: Deep Package Scan {LAYER4_STATUS}
+
+{If user selected Layer 4:}
+
+### Scan Method
+{If Docker available:}
+- **Method:** Docker Container Sandbox
+- **Image:** node:20-slim
+- **Duration:** {seconds}s
+- **Status:** {Completed/Failed/Timeout}
+
+{If Docker not available:}
+- **Method:** Tarball Static Analysis
+- Docker not installed - using deep static scan only
+
+💡 **Want real execution monitoring?**
+Install Docker to run packages in isolation and monitor actual behavior.
+[Would you like help installing Docker?]
+
+---
+
+### Package Contents
+- **Files extracted:** {count}
+- **Total size:** {size}
+- **Lifecycle scripts:** {count}
+
+### Script Trace Analysis
+
+{For each lifecycle script, show what it would do:}
+
+**postinstall:** `{command}`
+```
+Trace:
+→ {script_file}
+  Line {n}: {code}  ← {FLAG/NOTE}
+  Line {n}: {code}  ← {FLAG/NOTE}
+```
+
+{If dangerous patterns found in scripts:}
+⚠️ **WARNING:** This script contains dangerous patterns:
+- {list each dangerous pattern found}
+
+---
+
+{If Docker was available and used:}
+
+### Network Activity (Docker)
+| Destination | Port | Bytes | Status |
+|-------------|------|-------|--------|
+| registry.npmjs.org | 443 | 1.2MB | ✓ Expected |
+| github.com | 443 | 45KB | ✓ Expected |
+| {unknown-domain} | {port} | {size} | ⚠️ UNEXPECTED |
+
+{If unexpected connections:}
+⚠️ **WARNING:** Package contacted unexpected servers:
+- {domain}: {what it might be doing}
+
+### File System Activity (Docker)
+| Action | Path | Status |
+|--------|------|--------|
+| READ | /sandbox/package.json | ✓ Expected |
+| READ | /root/.npmrc | ⚠️ CREDENTIAL FILE |
+| WRITE | /tmp/.hidden-file | ⚠️ HIDDEN FILE |
+| READ | /root/.ssh/id_rsa | ⚠️ SSH KEY |
+
+{If credential files accessed:}
+⚠️ **CRITICAL:** Package attempted to read sensitive files:
+- {list files and why they're sensitive}
+
+### Process Activity (Docker)
+| Process | Command | Status |
+|---------|---------|--------|
+| node | npm install | ✓ Expected |
+| sh | -c "echo test" | ✓ Expected |
+| curl | https://example.com/payload | ⚠️ SUSPICIOUS |
+| bash | /tmp/.hidden-script | ⚠️ SUSPICIOUS |
+
+{If suspicious processes:}
+⚠️ **WARNING:** Package spawned suspicious processes:
+- {list processes and why they're concerning}
+
+---
+
+### Layer 4 Verdict
+{Based on tarball and/or Docker findings:}
+
+**CLEAN** - No suspicious behavior detected during execution
+**SUSPICIOUS** - Some concerning patterns found (see details above)
+**MALICIOUS** - Package exhibits malware-like behavior
 
 ---
 

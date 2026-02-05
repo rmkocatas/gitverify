@@ -14,40 +14,106 @@ In 2025, npm supply chain attacks exploded:
 
 GitVerify helps you avoid these threats by analyzing repositories BEFORE you install them.
 
-## What It Does
-
-Before you install a GitHub repo, npm package, or Claude Code skill, GitVerify analyzes it for:
-
-- **Malicious install scripts** - The #1 attack vector in 2025
-- **Homoglyph/Unicode attacks** - Fake characters that look like real ones
-- **Typosquatting** - Packages with names similar to popular ones
-- **Obfuscated code** - Hidden or scrambled malicious code
-- **Data exfiltration** - Code that steals your files or credentials
-- **Suspicious patterns** - eval(), exec(), reverse shells, etc.
-
-You get a simple safety report with a clear verdict: **SAFE**, **CAUTION**, or **RISKY**.
-
 ## Installation
 
-Add this skill to your Claude Code installation:
+Add this skill to your Claude Code:
 
 ```bash
-# From local path
-claude mcp add-skill /path/to/gitverify-skill
-
-# Or from GitHub (when published)
-# npx skills add your-username/gitverify-skill
+# From GitHub
+npx skills add rmkocatas/gitverify
 ```
 
 ## Usage
 
-Just type in Claude Code:
-
 ```
-/gitverify https://github.com/some-user/some-repo
+/gitverify https://github.com/user/some-repo
 ```
 
-That's it. You'll get a full safety report.
+GitVerify will ask which verification layers you want to run:
+
+```
+Which security checks would you like to run?
+
+1. All checks (Recommended) - Run all 4 layers
+2. Quick scan - Layers 1 + 2 (fast, no package download)
+3. Deep scan - Layers 1 + 2 + 4 (includes package analysis)
+4. Let me choose - Pick specific layers
+```
+
+## The Four Verification Layers
+
+### Layer 1: Static Analysis
+Scans code for dangerous patterns WITHOUT executing anything.
+
+**What it checks:**
+- npm lifecycle scripts (postinstall, preinstall) - #1 attack vector
+- Dangerous code patterns (eval, exec, spawn)
+- Homoglyphs and Unicode attacks (Cyrillic lookalikes, invisible chars)
+- Obfuscated code (base64, hex encoding)
+- Hardcoded credentials
+- Typosquatting (package names similar to popular ones)
+
+### Layer 2: Reputation Check
+Checks trust signals from GitHub and npm.
+
+**What it checks:**
+- Repository age, stars, forks, contributors
+- Package publish history and download counts
+- Known vulnerabilities (CVEs)
+- Maintainer reputation
+
+### Layer 3: Browser Sandbox Link
+Generates a StackBlitz link to test code in your browser.
+
+**What it provides:**
+- Isolated browser environment
+- See code run without affecting your computer
+- Monitor network calls via DevTools
+
+### Layer 4: Deep Package Scan (NEW)
+Downloads and deeply analyzes the package.
+
+**Tier 1 - Tarball Analysis (Always Available):**
+- Downloads package without executing (`npm pack`)
+- Traces what install scripts WOULD do
+- Scans all extracted files
+- Works on any system, no setup required
+
+**Tier 2 - Docker Sandbox (Auto-Enabled if Docker installed):**
+- Runs package in isolated container
+- Monitors actual network connections
+- Tracks file system access
+- Captures spawned processes
+- 100% isolated from your system
+
+## Docker Setup (Optional but Recommended)
+
+For the deepest analysis, GitVerify can run packages in an isolated Docker container.
+
+**If Docker isn't installed, GitVerify will ask:**
+```
+Would you like to install Docker for deeper scanning?
+- Yes, help me install Docker
+- No, static analysis is enough
+- I already have Docker
+```
+
+**Installing Docker:**
+
+**Windows/Mac:**
+1. Download from https://docker.com/products/docker-desktop
+2. Run the installer
+3. Restart if prompted
+4. Docker starts automatically
+
+**Linux:**
+```bash
+curl -fsSL https://get.docker.com | sh
+sudo usermod -aG docker $USER
+# Log out and back in
+```
+
+After installing Docker, GitVerify automatically uses it for sandbox scanning - no configuration needed.
 
 ## Example Output
 
@@ -57,77 +123,60 @@ GitVerify Safety Report
 Repository: example-org/useful-tool
 Verdict: CAUTION
 Risk Score: 5/10
+Layers Run: 1, 2, 4
 
 Summary:
-- Code appears functional but repository is relatively new
-- Reads local files and sends to external API
-- No malicious patterns detected, but limited trust signals
+- Code appears functional but repository is new
+- Postinstall script contacts external API
+- Docker sandbox detected credential file access
 
-Layer 1: Static Analysis
-- npm Lifecycle Scripts: postinstall runs setup.js (reviewed - configures local settings)
-- Homoglyph Check: No suspicious Unicode characters
-- Code Patterns: External URL found (api.example.com)
+Layer 1: Static Analysis [warning]
+- postinstall: node setup.js
+- External URL: api.example.com
+- File system access in src/init.js
 
-Layer 2: Reputation Check
+Layer 2: Reputation Check [warning]
 - Created: 45 days ago
 - Stars: 23
 - Contributors: 1
 
+Layer 4: Deep Package Scan [warning]
+- Method: Docker Container
+- Network: Contacted api.example.com (unexpected)
+- Files: Read ~/.npmrc (credential file!)
+
 Recommendations:
-1. Review the external service's privacy policy
-2. Test in a throwaway project first
-3. Consider waiting for more community adoption
+1. Review why it needs your npm credentials
+2. Check api.example.com privacy policy
+3. Test in a throwaway project first
 ```
-
-## How It Works
-
-### Layer 1: Static Analysis
-Reads all code files and checks for dangerous patterns without running anything.
-
-**What it checks:**
-- npm lifecycle scripts (preinstall, postinstall) - Primary 2025 attack vector
-- Homoglyphs and invisible Unicode characters
-- Code execution patterns (eval, exec, spawn)
-- Obfuscation (base64, hex encoding, minified malware)
-- Data exfiltration (file reads + network requests)
-- Hardcoded credentials
-
-### Layer 2: Reputation Check
-Checks GitHub stats and npm registry for trust signals.
-
-**What it checks:**
-- Repository age, stars, forks, contributors
-- Package publish history and download counts
-- Known vulnerabilities (CVEs)
-- Maintainer history
-
-### Layer 3: Sandbox Links
-If something looks suspicious, generates a link to test safely in your browser.
 
 ## Detection Capabilities
 
-| Threat | Detection Method |
-|--------|-----------------|
-| Malicious postinstall | Analyze package.json scripts for dangerous commands |
-| Homoglyph URLs | Scan for Cyrillic/Greek lookalike characters |
-| Invisible characters | Detect zero-width spaces, RTL overrides |
-| Typosquatting | Compare package names to popular packages |
-| Obfuscated code | Find base64 blobs, hex strings, _0x variables |
-| Credential theft | Pattern match for env var access + network calls |
-| Reverse shells | Detect /bin/sh, nc -e, bash -i patterns |
-| eval() attacks | Flag dynamic code execution |
+| Threat | Layer | Detection Method |
+|--------|-------|------------------|
+| Malicious postinstall | 1, 4 | Script analysis + Docker monitoring |
+| Homoglyph URLs | 1 | Unicode character scanning |
+| Typosquatting | 1 | Levenshtein distance from popular packages |
+| Obfuscated code | 1 | Base64/hex/minification detection |
+| Credential theft | 1, 4 | Pattern matching + file access monitoring |
+| Network exfiltration | 4 | Docker network capture |
+| Hidden file writes | 4 | Docker filesystem monitoring |
+| Reverse shells | 1, 4 | Pattern matching + process monitoring |
+| New/suspicious repos | 2 | GitHub age/stars/contributor analysis |
+| Known CVEs | 2 | npm audit database |
 
 ## What It Cannot Catch
 
-This tool does **static analysis** - it reads code but doesn't run it. Some things it cannot detect:
+GitVerify significantly reduces risk but isn't perfect:
 
-- Malicious code that only activates under certain conditions
-- Encrypted payloads that decrypt at runtime
-- External dependencies that haven't been analyzed
-- Server-side attacks (the code phones home to a malicious server)
-- Zero-day techniques not yet in our pattern database
+- **Encrypted payloads** that only decrypt in specific environments
+- **Time-delayed malware** that activates later
+- **Server-side attacks** where the malicious code runs elsewhere
+- **Zero-day techniques** not yet in pattern database
+- **Sophisticated evasion** designed to fool analysis tools
 
-GitVerify reduces risk but doesn't eliminate it. Use your judgment for anything marked CAUTION or RISKY.
+Use your judgment for anything marked CAUTION or RISKY.
 
 ## 2025 Threat Landscape
 
@@ -136,39 +185,44 @@ GitVerify is designed to catch the most common attacks seen in 2025:
 ### npm Lifecycle Script Attacks
 Malware runs automatically when you `npm install`. The Shai-Hulud worm used this to spread across 500+ packages.
 
-**GitVerify detects:** postinstall scripts, curl|bash patterns, env var exfiltration
-
 ### Homoglyph/Unicode Attacks
 Attackers use Cyrillic characters that look identical to Latin letters to create fake URLs like `gіthub.com` (that's a Cyrillic 'і').
-
-**GitVerify detects:** Mixed scripts, invisible characters, RTL overrides
 
 ### Typosquatting
 Fake packages with names like `lodahs` (instead of `lodash`) hoping you'll mistype.
 
-**GitVerify detects:** Package names similar to popular packages
-
 ### Repository Confusion
 Fake GitHub repos that mimic legitimate projects with copied READMEs but malicious code.
 
-**GitVerify detects:** New repos, low stars, single contributors, suspicious patterns
-
 ## Privacy
 
-GitVerify only fetches publicly available information from GitHub. It does not:
-- Install anything on your computer
+GitVerify only fetches publicly available information. It does not:
 - Send your data anywhere
-- Execute any code from the repo being analyzed
-- Store or log the repos you analyze
+- Store or log repos you analyze
+- Execute code on your system (except isolated Docker sandbox)
+- Require any accounts or API keys
+
+## Files
+
+```
+gitverify-skill/
+├── skills/gitverify/
+│   ├── SKILL.md        # Main workflow with layer selection
+│   ├── ANALYSIS.md     # Static analysis patterns
+│   ├── HOMOGLYPHS.md   # Unicode attack detection
+│   ├── SANDBOX.md      # Tarball + Docker sandbox
+│   └── REPORT.md       # Report generation
+├── README.md
+└── LICENSE
+```
 
 ## Contributing
 
-Found a new attack pattern? Want to improve detection? Contributions welcome!
+Found a new attack pattern? Want to improve detection?
 
 1. Fork this repository
-2. Add patterns to `skills/gitverify/ANALYSIS.md`
-3. Add tests/examples
-4. Submit a pull request
+2. Add patterns to the appropriate .md file
+3. Submit a pull request
 
 ## License
 

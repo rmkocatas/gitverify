@@ -15,9 +15,64 @@ Example:
 
 ---
 
-## Workflow
+## Verification Layers Menu
 
-When the user invokes `/gitverify <url>`, follow this exact workflow:
+When the user invokes `/gitverify <url>`, **first ask which verification layers they want to run**:
+
+```
+Which security checks would you like to run?
+
+[ ] Layer 1: Static Analysis - Scan code for dangerous patterns
+    - Checks for eval(), exec(), obfuscated code
+    - Detects homoglyphs and Unicode attacks
+    - Finds hardcoded credentials
+    - Analyzes npm lifecycle scripts
+
+[ ] Layer 2: Reputation Check - Check trust signals
+    - GitHub stats (stars, age, contributors)
+    - npm registry data
+    - Known vulnerabilities (CVEs)
+
+[ ] Layer 3: Browser Sandbox - Get isolated test link
+    - StackBlitz link to run in browser
+    - Safe way to see code behavior
+
+[ ] Layer 4: Deep Package Scan - Download and analyze package
+    - Downloads tarball without executing
+    - Traces what install scripts would do
+    - If Docker available: runs in isolated container
+
+Options:
+  1. Run ALL checks (Recommended)
+  2. Quick scan (Layers 1 + 2 only)
+  3. Deep scan (Layers 1 + 2 + 4)
+  4. Let me pick specific layers
+```
+
+Use AskUserQuestion to let them choose:
+
+```
+Question: "Which verification checks would you like to run?"
+Options:
+  - "All checks (Recommended)" - Run all 4 layers
+  - "Quick scan" - Layers 1 + 2 (fast, no package download)
+  - "Deep scan" - Layers 1 + 2 + 4 (includes package analysis)
+  - "Let me choose" - Pick specific layers
+```
+
+If user selects "Let me choose", show individual layer options:
+```
+Question: "Select the verification layers to run:"
+Options (multiSelect: true):
+  - "Layer 1: Static Analysis"
+  - "Layer 2: Reputation Check"
+  - "Layer 3: Browser Sandbox Link"
+  - "Layer 4: Deep Package Scan"
+```
+
+---
+
+## Workflow
 
 ### Step 1: Parse the GitHub URL
 
@@ -31,198 +86,281 @@ Supported URL formats:
 - `https://github.com/owner/repo/tree/branch`
 - `github.com/owner/repo`
 - `git@github.com:owner/repo.git`
+- `https://npmjs.com/package/package-name` (npm package)
 
 ### Step 2: Fetch Repository Information
 
-Use the `gh` CLI tool and WebFetch to gather:
+Use `gh` CLI, curl, or WebFetch to gather:
 
-1. **Repository metadata** via `gh repo view owner/repo --json`:
+1. **Repository metadata**:
    - Stars, forks, creation date, last update
    - Description, topics, visibility
    - Default branch
 
-2. **File listing** via `gh api repos/owner/repo/git/trees/main?recursive=1`:
+2. **File listing**:
    - Identify all files to analyze
-   - Focus on: JS, TS, Python, Shell, config files, and skill definitions
+   - Focus on: JS, TS, Python, Shell, config files
 
-3. **Key files to fetch and analyze:**
+3. **Key files to fetch:**
    - `package.json` - dependencies and scripts (CRITICAL)
-   - `requirements.txt` or `pyproject.toml` - Python dependencies
-   - All `.md` files in `skills/` directory - skill definitions
-   - All `.js`, `.ts`, `.py`, `.sh` files - executable code
-   - `.claude/` directory contents - Claude Code configurations
-   - Any `install`, `setup`, or `init` scripts
+   - All `.js`, `.ts`, `.py`, `.sh` files
+   - Skill definition files
+   - Configuration files
 
-### Step 3: Run Layer 1 - Static Analysis
+---
 
-Reference the ANALYSIS.md file for detailed patterns.
+## Layer 1: Static Analysis
 
-#### Step 3a: npm Lifecycle Script Check (CRITICAL - DO THIS FIRST)
+**Run if user selected Layer 1**
+
+Reference ANALYSIS.md for detailed patterns.
+
+### Step 1a: npm Lifecycle Script Check (CRITICAL)
 
 If `package.json` exists:
 1. Check for `preinstall`, `postinstall`, `prepare`, `prepublish` scripts
-2. If found, analyze script contents for:
-   - `curl | bash` or `wget | sh` patterns
+2. Analyze script contents for dangerous patterns:
+   - `curl | bash` or `wget | sh`
    - Downloads to /tmp or hidden directories
    - Environment variable exfiltration
-3. Flag with HIGH risk if lifecycle scripts contain suspicious patterns
+3. Flag HIGH risk if lifecycle scripts contain suspicious patterns
 
-#### Step 3b: Code Pattern Analysis
+### Step 1b: Code Pattern Analysis
 
-For each code file fetched, check for:
+Check all code files for:
 
-**High Risk Patterns (Immediate Red Flags):**
+**High Risk Patterns:**
 - `eval(`, `Function(`, `exec(`, `execSync(`
 - `spawn(`, `spawnSync(` with dynamic input
-- Base64 encoded strings longer than 100 characters
+- Base64 encoded strings > 100 characters
 - Obfuscated variable names (`_0x`, random strings)
-- `process.env` access combined with network calls
-- File reads (`fs.read*`) combined with HTTP requests
-- Reverse shell patterns (`/bin/sh`, `nc -e`, `bash -i`)
+- `process.env` + network calls combination
+- Reverse shell patterns
 
-**Medium Risk Patterns (Warnings):**
+**Medium Risk Patterns:**
 - External URLs not in trusted allowlist
-- Authentication requirements (`login`, `auth`, `token`)
-- Local file reading (source code extraction)
+- Authentication requirements
+- Local file reading
 - Webhook URLs
-- Crypto operations (non-hashing)
 
 **Credential Patterns:**
 - `API_KEY`, `SECRET`, `TOKEN`, `PASSWORD`
-- Hardcoded strings matching key formats (sk-, pk-, ghp_, etc.)
-- Private key headers (`-----BEGIN.*PRIVATE KEY-----`)
+- Hardcoded key formats (sk-, pk-, ghp_, etc.)
 
-#### Step 3c: Homoglyph & Unicode Detection (CRITICAL)
+### Step 1c: Homoglyph & Unicode Detection
 
-Reference HOMOGLYPHS.md for complete patterns.
+Reference HOMOGLYPHS.md for patterns.
 
-Scan ALL text content for:
+Scan for:
+- Invisible characters (zero-width, RTL override)
+- Cyrillic/Greek lookalike characters
+- Mixed script identifiers
 
-1. **Invisible characters:**
-   - Zero-width space (U+200B)
-   - Zero-width joiner (U+200D)
-   - Right-to-left override (U+202E) - **CRITICAL: Can reverse code display**
-   - Byte order mark (U+FEFF)
+**If ANY homoglyphs found: FLAG AS CRITICAL**
 
-2. **Cyrillic/Greek lookalikes:**
-   - Characters that look like Latin but are from other scripts
-   - Examples: Cyrillic 'а' (U+0430) vs Latin 'a'
-   - Check URLs especially for homoglyph domain spoofing
+### Step 1d: Typosquatting Check
 
-3. **Mixed script detection:**
-   - Flag any identifier mixing Latin with Cyrillic/Greek
-   - Almost always intentionally malicious
+For each dependency:
+1. Compare against popular npm packages
+2. Flag if Levenshtein distance ≤ 2 from popular package
+3. Check download counts and publish date
 
-If ANY invisible characters or homoglyphs are found: **FLAG AS CRITICAL RISK**
+---
 
-#### Step 3d: Typosquatting Check
+## Layer 2: Reputation Check
 
-For each dependency in package.json:
+**Run if user selected Layer 2**
 
-1. Compare against list of popular npm packages
-2. Calculate similarity (Levenshtein distance)
-3. Flag if:
-   - Distance ≤ 2 from a popular package
-   - Package has low downloads
-   - Package was recently published
+### Step 2a: GitHub Repository Stats
 
-Examples to catch:
-- `lodahs` vs `lodash`
-- `expresss` vs `express`
-- `axois` vs `axios`
+```bash
+gh repo view owner/repo --json stargazerCount,forkCount,createdAt,pushedAt
+```
 
-### Step 4: Run Layer 2 - Reputation Checks
+Scoring:
+- Created < 30 days ago: +2 risk
+- < 10 stars: +1 risk
+- No commits in 6+ months: Flag as abandoned
 
-Use `gh` CLI and WebFetch to query:
+### Step 2b: Contributor Analysis
 
-1. **GitHub Repository Stats:**
-   ```bash
-   gh repo view owner/repo --json stargazerCount,forkCount,createdAt,pushedAt
-   ```
-   - Flag if created < 30 days ago (+2 risk)
-   - Flag if < 10 stars (+1 risk)
-   - Flag if no commits in 6+ months (abandoned)
+```bash
+gh api repos/owner/repo/contributors
+```
 
-2. **Contributor Analysis:**
-   ```bash
-   gh api repos/owner/repo/contributors
-   ```
-   - Single contributor = higher risk
-   - Check if contributors have other repos
+- Single contributor = higher risk
+- Check contributor history
 
-3. **npm Registry** (if package.json exists):
-   - Fetch `https://registry.npmjs.org/<package-name>`
-   - Check publish date, download counts
-   - Check maintainer information
-   - Look for security advisories
+### Step 2c: npm Registry Check
 
-4. **Known vulnerability databases:**
-   - Check dependencies against npm audit data
-   - Flag deprecated packages
-   - Note any known CVEs
+If package.json exists:
+- Fetch `https://registry.npmjs.org/<package-name>`
+- Check publish date, download counts
+- Look for security advisories
+- Check maintainer information
 
-### Step 5: Run Layer 3 - Sandbox Link Generation
+### Step 2d: Vulnerability Database
 
-If concerning patterns were found but aren't conclusive:
+- Check dependencies against npm audit
+- Flag deprecated packages
+- Note known CVEs
 
-Generate a StackBlitz link for browser-based testing:
+---
+
+## Layer 3: Browser Sandbox Link
+
+**Run if user selected Layer 3**
+
+Generate isolated test environment link:
+
 ```
 https://stackblitz.com/github/owner/repo
 ```
 
-This allows users to:
-- See the code run in an isolated browser environment
-- Observe network calls in browser DevTools
-- Test without touching their local machine
+Explain to user:
+- "This opens the code in an isolated browser environment"
+- "You can see it run without affecting your computer"
+- "Use browser DevTools (F12) to monitor network calls"
 
-### Step 6: Generate Safety Report
+---
 
-Use the REPORT.md template to generate a comprehensive report.
+## Layer 4: Deep Package Scan
 
-**Calculate risk score (0-10):**
-- Start at 0
-- +5 for homoglyphs or RTL override characters
-- +5 for curl/wget piped to shell
-- +3 for each high-risk pattern found
-- +3 for postinstall/preinstall scripts with suspicious content
-- +2 for repo less than 30 days old
-- +2 for hardcoded credentials found
-- +1 for repo less than 10 stars
-- +1 for each medium-risk pattern found
-- +1 for each external URL to unknown domains
-- Cap at 10
+**Run if user selected Layer 4**
 
-**Verdict thresholds:**
-- 0-2: SAFE
-- 3-5: CAUTION
-- 6-10: RISKY
+Reference SANDBOX.md for detailed instructions.
+
+### Step 4a: Check Docker Availability
+
+```bash
+docker --version 2>/dev/null
+```
+
+### Step 4b: If Docker NOT Available
+
+Ask the user:
+```
+Question: "Docker is not installed. Would you like to install it for deeper scanning?"
+Options:
+  - "Yes, help me install Docker" → Provide OS-specific installation guide
+  - "No, continue with tarball analysis" → Use static tarball scan only
+  - "I have Docker but it's not running" → Help troubleshoot
+```
+
+### Step 4c: Tarball Analysis (Always Available)
+
+1. Download package without executing:
+   ```bash
+   npm pack <package> --pack-destination /tmp/gitverify
+   ```
+
+2. Extract and scan all files
+
+3. Trace lifecycle scripts:
+   - What files do they run?
+   - What commands would execute?
+   - What network calls would happen?
+
+### Step 4d: Docker Sandbox (If Available)
+
+1. Spin up isolated container
+2. Copy and install package
+3. Monitor:
+   - Network connections
+   - File system access
+   - Process spawning
+4. Collect and analyze results
+5. Destroy container
+
+---
+
+## Generate Safety Report
+
+Use REPORT.md template.
+
+### Risk Score Calculation (0-10)
+
+| Finding | Points |
+|---------|--------|
+| Homoglyphs/RTL override | +5 |
+| curl/wget piped to shell | +5 |
+| High-risk code pattern | +3 each |
+| Suspicious postinstall script | +3 |
+| Repo < 30 days old | +2 |
+| Hardcoded credentials | +2 |
+| Repo < 10 stars | +1 |
+| Medium-risk pattern | +1 each |
+| Unknown external URL | +1 each |
+| Docker: unknown server contact | +4 |
+| Docker: credential file read | +5 |
+
+**Cap at 10**
+
+### Verdict Thresholds
+
+| Score | Verdict |
+|-------|---------|
+| 0-2 | SAFE |
+| 3-5 | CAUTION |
+| 6-10 | RISKY |
+
+---
+
+## Report Sections by Layer
+
+Include only sections for layers the user selected:
+
+**Layer 1 selected:**
+- npm Lifecycle Scripts
+- Code Pattern Analysis
+- Homoglyph Check
+- Typosquatting Check
+- Credentials Check
+
+**Layer 2 selected:**
+- Repository Stats
+- Trust Indicators
+- Dependencies
+- Known Vulnerabilities
+
+**Layer 3 selected:**
+- Browser Sandbox Link
+- Testing Instructions
+
+**Layer 4 selected:**
+- Package Contents
+- Script Trace Analysis
+- (If Docker) Network Activity
+- (If Docker) File System Activity
+- (If Docker) Process Activity
 
 ---
 
 ## Important Rules
 
-1. **NEVER install or execute any code** - This is READ-ONLY analysis
-2. **Fetch files via gh CLI or raw.githubusercontent.com** - Use appropriate methods
+1. **ASK before running** - Let user choose which layers to run
+2. **NEVER execute untrusted code** - Read-only analysis (except Docker sandbox)
 3. **Check npm lifecycle scripts FIRST** - Primary 2025 attack vector
 4. **Always check for homoglyphs** - Often missed but highly dangerous
-5. **Be thorough but fair** - Don't flag legitimate patterns as malicious
-6. **Explain findings clearly** - Users are non-technical, use simple language
-7. **Always provide actionable recommendations** - Help users make informed decisions
+5. **Offer Docker installation** - If not available, help user install it
+6. **Explain findings clearly** - Users are non-technical
+7. **Provide actionable recommendations** - Help users make informed decisions
 
 ---
 
 ## Error Handling
 
-- **Invalid GitHub URL:** Ask user to provide a valid GitHub repository URL
-- **Private repo:** Inform user that private repos cannot be analyzed without authentication
-- **Files can't be fetched:** Note which files couldn't be analyzed and why
-- **Rate limited:** Inform user and suggest trying again later
-- **No package.json:** Note that npm-specific checks were skipped
+- **Invalid URL:** Ask user to provide valid GitHub/npm URL
+- **Private repo:** Inform user private repos need authentication
+- **Rate limited:** Suggest trying again later
+- **Docker not running:** Help user start Docker
+- **No package.json:** Skip npm-specific checks, note in report
 
 ---
 
 ## Related Files
 
-- `ANALYSIS.md` - Detailed pattern matching rules
-- `HOMOGLYPHS.md` - Unicode attack detection patterns
+- `ANALYSIS.md` - Static analysis patterns
+- `HOMOGLYPHS.md` - Unicode attack detection
+- `SANDBOX.md` - Tarball and Docker sandbox instructions
 - `REPORT.md` - Report generation template
