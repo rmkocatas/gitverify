@@ -154,6 +154,33 @@ Flag ANY occurrence of invisible Unicode characters:
 /[\u200B-\u200D\u2060\uFEFF\u202A-\u202E\u00AD]/
 ```
 
+### Pattern 3b: Confusable Character Detection
+
+Flag characters from these additional Unicode ranges that look like Latin/ASCII:
+
+```
+# Mathematical Unicode lookalikes (U+1D400-U+1D7FF)
+# These contain bold, italic, script, monospace variants of A-Z, a-z, 0-9
+# Example: Mathematical bold A (U+1D400) looks like regular A
+/[\u{1D400}-\u{1D7FF}]/u
+
+# Fullwidth Latin characters (U+FF01-U+FF5E)
+# These are full-width versions of ASCII ! through ~
+# Example: fullwidth a (U+FF41) looks like regular a
+/[\uFF01-\uFF5E]/
+
+# Combining the invisible + confusable detection:
+# Full detection regex (covers invisible, directional, and confusable ranges):
+/[\u200B-\u200D\u2060\uFEFF\u202A-\u202E\u00AD\u0400-\u04FF\u0370-\u03FF\uFF01-\uFF5E]|[\u{1D400}-\u{1D7FF}]/u
+```
+
+The last regex above covers:
+- Invisible/directional characters (U+200B-U+202E, U+2060, U+FEFF, U+00AD)
+- Cyrillic block (U+0400-U+04FF) - catches all Cyrillic lookalikes
+- Greek block (U+0370-U+03FF) - catches all Greek lookalikes
+- Fullwidth Latin (U+FF01-U+FF5E) - catches fullwidth ASCII imitations
+- Mathematical symbols (U+1D400-U+1D7FF) - catches math-styled letter variants
+
 ### Pattern 4: Dangerous Keyword Evasion
 
 Check for homoglyph versions of dangerous functions:
@@ -171,11 +198,13 @@ import → іmport, impоrt
 
 ## Scoring Guide
 
+**Canonical scoring is defined in SKILL.md. These values MUST match the master table there.**
+
 | Finding | Risk Score | Reason |
 |---------|------------|--------|
 | Any Cyrillic in code | +5 | Almost never legitimate in Western code |
 | Mixed scripts in identifier | +5 | Strong indicator of spoofing |
-| U+202E (RTL override) | +10 | **Almost always malicious** |
+| U+202E (RTL override) | +5 | Almost always malicious (scores stack, capped at 10) |
 | Any invisible character | +3 | Potential code hiding |
 | Homoglyph in URL | +5 | URL spoofing attempt |
 | Non-ASCII in function name | +3 | Possible evasion technique |

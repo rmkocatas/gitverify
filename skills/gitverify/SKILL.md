@@ -17,46 +17,14 @@ Example:
 
 ## Verification Layers Menu
 
-When the user invokes `/gitverify <url>`, **first ask which verification layers they want to run**:
-
-```
-Which security checks would you like to run?
-
-[ ] Layer 1: Static Analysis - Scan code for dangerous patterns
-    - Checks for eval(), exec(), obfuscated code
-    - Detects homoglyphs and Unicode attacks
-    - Finds hardcoded credentials
-    - Analyzes npm lifecycle scripts
-
-[ ] Layer 2: Reputation Check - Check trust signals
-    - GitHub stats (stars, age, contributors)
-    - npm registry data
-    - Known vulnerabilities (CVEs)
-
-[ ] Layer 3: Browser Sandbox - Get isolated test link
-    - StackBlitz link to run in browser
-    - Safe way to see code behavior
-
-[ ] Layer 4: Deep Package Scan - Download and analyze package
-    - Downloads tarball without executing
-    - Traces what install scripts would do
-    - If Docker available: runs in isolated container
-
-Options:
-  1. Run ALL checks (Recommended)
-  2. Quick scan (Layers 1 + 2 only)
-  3. Deep scan (Layers 1 + 2 + 4)
-  4. Let me pick specific layers
-```
-
-Use AskUserQuestion to let them choose:
+When the user invokes `/gitverify <url>`, **first ask which verification layers they want to run** using AskUserQuestion:
 
 ```
 Question: "Which verification checks would you like to run?"
 Options:
-  - "All checks (Recommended)" - Run all 4 layers
-  - "Quick scan" - Layers 1 + 2 (fast, no package download)
-  - "Deep scan" - Layers 1 + 2 + 4 (includes package analysis)
+  - "All checks (Recommended)" - Run all 4 layers: Static Analysis, Reputation, Sandbox Link, Deep Scan
+  - "Quick scan" - Layers 1 + 2 only (fast, no package download)
+  - "Deep scan" - Layers 1 + 2 + 4 (includes package analysis, skips sandbox link)
   - "Let me choose" - Pick specific layers
 ```
 
@@ -64,11 +32,13 @@ If user selects "Let me choose", show individual layer options:
 ```
 Question: "Select the verification layers to run:"
 Options (multiSelect: true):
-  - "Layer 1: Static Analysis"
-  - "Layer 2: Reputation Check"
-  - "Layer 3: Browser Sandbox Link"
-  - "Layer 4: Deep Package Scan"
+  - "Layer 1: Static Analysis" - Scan code for dangerous patterns, homoglyphs, credentials, lifecycle scripts
+  - "Layer 2: Reputation Check" - GitHub stats, npm registry data, known vulnerabilities
+  - "Layer 3: Browser Sandbox Link" - StackBlitz link to test in isolated browser
+  - "Layer 4: Deep Package Scan" - Download archive and analyze, Docker sandbox if available
 ```
+
+If user selects no layers or only Layer 3, warn that no security analysis will be performed and suggest adding Layer 1 at minimum.
 
 ---
 
@@ -88,9 +58,28 @@ Supported URL formats:
 - `git@github.com:owner/repo.git`
 - `https://npmjs.com/package/package-name` (npm package)
 
+### Step 1b: Check Prerequisites
+
+Before proceeding, check available tools:
+
+```bash
+# Check if gh CLI is available
+gh --version 2>/dev/null
+```
+
+- **If `gh` is available:** Use `gh repo view` and `gh api` commands (faster, handles auth)
+- **If `gh` is NOT available:** Use GitHub REST API via WebFetch or curl as fallback:
+  - Repo stats: `https://api.github.com/repos/owner/repo`
+  - Contributors: `https://api.github.com/repos/owner/repo/contributors`
+  - Commits: `https://api.github.com/repos/owner/repo/commits?per_page=10`
+  - File listing: `https://api.github.com/repos/owner/repo/contents/`
+  - File contents: `https://raw.githubusercontent.com/owner/repo/branch/path`
+
+Note: GitHub API has rate limits (60 requests/hour unauthenticated). If rate limited, inform the user and suggest installing `gh` CLI for higher limits.
+
 ### Step 2: Fetch Repository Information
 
-Use `gh` CLI, curl, or WebFetch to gather:
+Use `gh` CLI (preferred), or fall back to GitHub REST API via WebFetch/curl:
 
 1. **Repository metadata**:
    - Stars, forks, creation date, last update
@@ -104,6 +93,10 @@ Use `gh` CLI, curl, or WebFetch to gather:
 3. **Key files to fetch:**
    - `package.json` - dependencies and scripts (CRITICAL)
    - All `.js`, `.ts`, `.py`, `.sh` files
+   - `.github/workflows/` - CI/CD workflow files
+   - `.gitmodules` - Git submodule definitions
+   - `.npmrc`, `.yarnrc` - Package manager config files
+   - `setup.py`, `pyproject.toml` - Python package config
    - Skill definition files
    - Configuration files
 
@@ -249,10 +242,16 @@ Options:
 
 ### Step 4c: Tarball Analysis (Always Available)
 
-1. Download package without executing:
+1. Download package archive **without executing any code**:
    ```bash
-   npm pack <package> --pack-destination /tmp/gitverify
+   # For GitHub repos: download archive via API (no git hooks, no npm scripts)
+   curl -sL https://github.com/owner/repo/archive/refs/heads/main.tar.gz -o gitverify-archive.tar.gz
+
+   # For npm packages: download pre-built tarball from registry (no scripts run)
+   curl -sL $(npm view <package-name> dist.tarball) -o gitverify-package.tgz
    ```
+
+   **WARNING:** Do NOT use `git clone` (can trigger hooks) or `npm pack` on a local clone (runs prepack/prepare scripts). Always use archive downloads.
 
 2. Extract and scan all files
 
@@ -280,19 +279,35 @@ Use REPORT.md template.
 
 ### Risk Score Calculation (0-10)
 
-| Finding | Points |
-|---------|--------|
-| Homoglyphs/RTL override | +5 |
-| curl/wget piped to shell | +5 |
-| High-risk code pattern | +3 each |
-| Suspicious postinstall script | +3 |
-| Repo < 30 days old | +2 |
-| Hardcoded credentials | +2 |
-| Repo < 10 stars | +1 |
-| Medium-risk pattern | +1 each |
-| Unknown external URL | +1 each |
-| Docker: unknown server contact | +4 |
-| Docker: credential file read | +5 |
+**This is the canonical scoring table. All other files (ANALYSIS.md, HOMOGLYPHS.md, SANDBOX.md) MUST use these exact values.**
+
+Scores from multiple findings stack (add together) but the final score is **capped at 10**.
+
+| Finding | Points | Category |
+|---------|--------|----------|
+| Homoglyphs/Cyrillic in code | +5 | Critical |
+| RTL override (U+202E) | +5 | Critical |
+| curl/wget piped to shell | +5 | Critical |
+| Reverse shell pattern | +5 | Critical |
+| Docker: credential file read (.npmrc, .ssh) | +5 | Critical |
+| Docker: downloads and executes code | +5 | Critical |
+| Docker: unknown server contact | +4 | High |
+| chmod +x on downloaded file | +4 | High |
+| Docker: spawns curl/wget process | +4 | High |
+| Suspicious postinstall/preinstall script | +3 | High |
+| eval/exec/spawn with dynamic input | +3 | High |
+| Obfuscated code (_0x vars, packed code) | +3 | High |
+| Data exfiltration pattern (env + network) | +3 | High |
+| Typosquat-like dependency name | +3 | High |
+| Docker: writes to hidden file locations | +3 | High |
+| Docker: spawns shell (bash -c, sh -c) | +3 | High |
+| Hardcoded credentials | +2 | High |
+| Repo < 30 days old | +2 | Reputation |
+| Docker: unusual network traffic volume | +2 | Medium |
+| Repo < 10 stars | +1 | Reputation |
+| Medium-risk pattern | +1 each | Medium |
+| Unknown external URL | +1 each | Medium |
+| Many dependencies (>20) | +1 | Medium |
 
 **Cap at 10**
 
@@ -350,11 +365,13 @@ Include only sections for layers the user selected:
 
 ## Error Handling
 
-- **Invalid URL:** Ask user to provide valid GitHub/npm URL
-- **Private repo:** Inform user private repos need authentication
-- **Rate limited:** Suggest trying again later
-- **Docker not running:** Help user start Docker
-- **No package.json:** Skip npm-specific checks, note in report
+- **Invalid URL:** Ask user to provide a valid GitHub or npm URL. Show supported formats.
+- **Private repo:** Inform user that private repos need authentication. Suggest: `gh auth login` if gh is installed, or provide a personal access token.
+- **Rate limited:** GitHub allows 60 unauthenticated requests/hour. Tell the user to wait ~10 minutes, or install `gh` CLI and authenticate for 5,000 requests/hour.
+- **gh CLI not installed:** Fall back to GitHub REST API via WebFetch/curl (see Step 1b). All Layer 2 checks work without gh using API URLs. Do NOT block the scan.
+- **Docker not running:** Help user start Docker. On Windows: open Docker Desktop from Start menu. On Mac: open Docker from Applications. On Linux: `sudo systemctl start docker`.
+- **No package.json:** Skip npm-specific checks (lifecycle scripts, typosquatting, npm registry). Note in report: "No package.json found -- npm-specific checks skipped."
+- **Network error:** If GitHub API is unreachable, inform user and suggest checking internet connection. Offer to retry.
 
 ---
 

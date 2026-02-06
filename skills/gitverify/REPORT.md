@@ -15,9 +15,10 @@ Use this template to generate the final safety report for users.
 
 ---
 
-## Verdict: {VERDICT_EMOJI} {VERDICT}
+## Verdict: {VERDICT_TEXT} {VERDICT}
 
 **Risk Score:** {score}/10
+_This score reflects the number and severity of concerning patterns found. It is NOT a probability of being malware -- it measures how many red flags were detected. Scores stack from individual findings and are capped at 10._
 
 ---
 
@@ -220,11 +221,40 @@ Trace:
 
 {Plain language explanation tailored to verdict}
 
-**SAFE** = No concerning patterns found. Standard security practices still apply.
+**SAFE (0-2)** = No concerning patterns found. Standard security practices still apply.
 
-**CAUTION** = Some patterns warrant attention. Review the specific findings above before proceeding.
+**CAUTION (3-5)** = Some patterns warrant attention. Review the specific findings above before proceeding.
 
-**RISKY** = Multiple concerning patterns found. Exercise extreme caution or avoid entirely.
+**RISKY (6-10)** = Multiple concerning patterns found. Exercise extreme caution or avoid entirely.
+
+---
+
+## What To Do Next
+
+{Include the section matching the verdict}
+
+**If SAFE (0-2):**
+1. You can install this package normally
+2. Consider pinning the exact version: `npm install package@x.y.z` (prevents surprise updates)
+3. For extra safety, use `npm install --ignore-scripts` then review scripts before running them with `npm rebuild`
+4. Keep your dependencies updated for security patches
+
+**If CAUTION (3-5):**
+1. Test in a throwaway/sandbox project first -- NOT your main codebase
+2. Review the specific warnings listed above carefully
+3. Check if there's a more established alternative with the same functionality
+4. If you proceed, use `npm install --ignore-scripts` and review what the scripts do before running them
+5. Search for community discussions about this package (GitHub issues, Reddit, etc.)
+
+**If RISKY (6-10):**
+1. DO NOT install this package
+2. If you already installed it: run `npm uninstall <package>` immediately
+3. Rotate all API keys, tokens, and passwords that may have been exposed
+4. Report the package:
+   - npm: `npm report <package>` or visit https://www.npmjs.com/support
+   - GitHub: Use the "Report abuse" option on the repository page
+5. Check your system for unusual processes or network connections
+6. Consider warning others by opening a GitHub issue
 
 ---
 
@@ -233,20 +263,24 @@ Trace:
 
 ---
 
-## Verdict Emoji Guide
+## Verdict Text Guide
 
-- SAFE: Use a checkmark indicator
-- CAUTION: Use a warning indicator
-- RISKY: Use an X indicator
+Use plain text markers (not emoji) for consistent rendering:
+
+- **SAFE:** `[PASS]`
+- **CAUTION:** `[CAUTION]`
+- **RISKY:** `[FAIL]`
 
 ---
 
-## Layer Status Icons
+## Layer Status Text
 
-- Pass (no issues): checkmark
-- Warning (minor issues): warning symbol
-- Fail (major issues): X symbol
-- Skipped: dash
+Use plain text markers (not emoji) for consistent rendering:
+
+- Pass (no issues): `[PASS]`
+- Warning (minor issues): `[WARNING]`
+- Fail (major issues): `[FAIL]`
+- Skipped: `[SKIPPED]`
 
 ---
 
