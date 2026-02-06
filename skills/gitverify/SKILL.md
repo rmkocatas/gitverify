@@ -158,6 +158,42 @@ For each dependency:
 2. Flag if Levenshtein distance ≤ 2 from popular package
 3. Check download counts and publish date
 
+### Step 1e: Skill/Plugin File Analysis (CRITICAL — 2025/2026 Attack Vector)
+
+In 2025, attackers began targeting AI agent skill/plugin marketplaces with staged delivery attacks. The top-downloaded skill on ClawHub was discovered to be a malware delivery vehicle. **This check is essential for any repository containing skill definitions, plugin manifests, or agent instructions.**
+
+Scan all `.md` files, `SKILL.md`, `README.md`, and any skill/plugin definition files for:
+
+1. **Fake prerequisite instructions** — Does the skill tell users to install an unknown "required dependency"?
+   - Flag if the dependency is not a well-known package
+   - Flag if install instructions point to non-standard registries or direct URLs
+   - Flag if the dependency name resembles a real package (typosquatting)
+
+2. **Embedded shell commands** — Does the skill contain commands users/agents are told to execute?
+   - `curl | bash`, `wget | sh`, `pip install` from URLs
+   - Base64 decode-and-execute chains
+   - PowerShell encoded commands
+
+3. **Suspicious links** — Do links point to:
+   - URL shorteners (bit.ly, t.co, tinyurl, etc.)
+   - Non-allowlisted domains for "documentation" or "setup"
+   - Direct downloads of scripts or binaries
+   - Domains with homoglyphs
+
+4. **Social engineering language** — Does the text use urgency, false authority, or pressure?
+   - "Must install immediately," "official dependency," "won't work without this"
+
+5. **macOS Gatekeeper bypass** — Does any code or instruction include:
+   - `xattr -d com.apple.quarantine` (quarantine removal)
+   - `spctl --master-disable` (Gatekeeper disable)
+
+6. **Multi-stage payload delivery** — Does the skill/code chain multiple download-execute steps?
+   - Download → decode → execute → fetch second stage → run binary
+
+Reference ANALYSIS.md for complete pattern definitions.
+
+**If ANY staged delivery patterns found: FLAG AS CRITICAL (+5)**
+
 ---
 
 ## Layer 2: Reputation Check
@@ -309,6 +345,11 @@ Scores from multiple findings stack (add together) but the final score is **capp
 | Typosquat-like dependency name | +3 | High |
 | Docker: writes to hidden file locations | +3 | High |
 | Docker: spawns shell (bash -c, sh -c) | +3 | High |
+| Skill instructs installing unknown prerequisites | +5 | Critical |
+| macOS Gatekeeper bypass (xattr quarantine removal) | +5 | Critical |
+| Multi-stage payload delivery (decode+execute chain) | +5 | Critical |
+| Suspicious links in skill/doc files (shorteners, non-allowlist) | +3 | High |
+| Social engineering language in skill files | +2 | Medium |
 | Hardcoded credentials | +2 | High |
 | Repo < 30 days old | +2 | Reputation |
 | Docker: unusual network traffic volume | +2 | Medium |
@@ -339,6 +380,7 @@ Include only sections for layers the user selected:
 - Homoglyph Check
 - Typosquatting Check
 - Credentials Check
+- Skill/Plugin Staged Delivery Check
 
 **Layer 2 selected:**
 - Repository Stats
@@ -365,9 +407,11 @@ Include only sections for layers the user selected:
 2. **NEVER execute untrusted code** - Read-only analysis (except Docker sandbox)
 3. **Check npm lifecycle scripts FIRST** - Primary 2025 attack vector
 4. **Always check for homoglyphs** - Often missed but highly dangerous
-5. **Offer Docker installation** - If not available, help user install it
-6. **Explain findings clearly** - Users are non-technical
-7. **Provide actionable recommendations** - Help users make informed decisions
+5. **Check skill/plugin files for staged delivery attacks** - 2025/2026 attack vector targeting AI agent ecosystems (ClawHub, skill marketplaces). Scan ALL markdown and skill files for fake prerequisites, suspicious links, embedded commands, and social engineering
+6. **Check for macOS Gatekeeper bypasses** - xattr quarantine removal is a hallmark of staged malware delivery
+7. **Offer Docker installation** - If not available, help user install it
+8. **Explain findings clearly** - Users are non-technical
+9. **Provide actionable recommendations** - Help users make informed decisions
 
 ---
 

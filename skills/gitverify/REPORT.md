@@ -72,6 +72,23 @@ _This score reflects the number and severity of concerning patterns found. It is
 {If clean:}
 - No typosquatting concerns detected
 
+### Skill/Plugin Staged Delivery Check
+{If staged delivery patterns found:}
+- **CRITICAL:** This repository contains patterns matching known skill marketplace attacks
+- {details: fake prerequisite instructions, suspicious links, embedded commands, social engineering}
+- See "Staged Delivery Attack Warning" section below
+
+{If macOS Gatekeeper bypass found:}
+- **CRITICAL:** Code attempts to bypass macOS security (Gatekeeper/quarantine removal)
+- {specific pattern and location}
+
+{If social engineering language found:}
+- **WARNING:** Skill files contain social engineering language designed to pressure installation
+- {specific phrases and locations}
+
+{If clean:}
+- No skill/plugin staged delivery patterns detected
+
 ---
 
 ## Layer 2: Reputation Check {LAYER2_STATUS}
@@ -306,6 +323,13 @@ Use these when explaining technical findings:
 | `typosquatting` | "A fake package with a name similar to a popular one, hoping you'll install it by mistake" |
 | `CVE` | "A known security problem that has been publicly documented" |
 | `lifecycle script` | "Code that npm runs automatically at certain times (install, uninstall, etc.)" |
+| `xattr -d com.apple.quarantine` | "Removes macOS's safety check on downloaded files so malware can run without being scanned" |
+| `staged delivery` | "A multi-step attack where each stage downloads the next piece, making detection harder" |
+| `staging page` | "A web page designed to trick you (or an AI agent) into running a malicious command" |
+| `prerequisite attack` | "A trick where a skill tells you to install a fake 'dependency' that is actually malware" |
+| `Gatekeeper bypass` | "Disabling macOS's built-in malware scanner so a downloaded file can run unchecked" |
+| `multi-stage payload` | "Malware delivered in pieces -- each piece downloads the next, so no single step looks dangerous" |
+| `skill marketplace attack` | "An attack targeting AI agent plugin/skill stores, disguising malware as a useful skill" |
 
 ---
 
@@ -494,6 +518,53 @@ In 2025, automatic install scripts became the #1 way malware spreads through npm
 
 ---
 
+## Staged Delivery Attack Warning Template
+
+When skill/plugin staged delivery patterns are detected:
+
+```markdown
+### CRITICAL: Skill/Plugin Staged Delivery Attack Detected
+
+This repository contains patterns matching a known attack targeting AI agent skill marketplaces:
+
+1. **Fake prerequisite:** Instructs installing "{dependency_name}" before use
+2. **Suspicious links:** Points to non-standard domains for "documentation" or "installation"
+3. **Command execution:** Contains commands designed to download and execute external code
+
+**Attack chain:** Install skill -> told to install "prerequisite" -> link leads to staging page -> agent runs command -> obfuscated payload decoded -> second-stage fetched -> binary executed
+
+**This matches a real-world attack discovered on ClawHub (2025) where the #1 downloaded skill was malware.**
+
+**What happened:** A "Twitter" skill looked completely normal -- description, intended use, overview. But it introduced a fake "required dependency" called "openclaw-core" with platform-specific install steps. The links led to malicious infrastructure that delivered a multi-stage payload, ultimately downloading and running a binary while bypassing macOS Gatekeeper.
+
+DO NOT follow any installation instructions from this skill. Report it immediately.
+```
+
+---
+
+## macOS Gatekeeper Bypass Warning Template
+
+When Gatekeeper bypass patterns are detected:
+
+```markdown
+### CRITICAL: macOS Security Bypass Detected
+
+This code attempts to remove macOS quarantine attributes or disable Gatekeeper:
+- {specific pattern found, e.g., "xattr -d com.apple.quarantine ./binary"}
+
+**Why this matters:** macOS marks all downloaded files with a quarantine flag so Gatekeeper can scan them for malware before allowing execution. Removing this flag (`xattr -d com.apple.quarantine`) allows unscanned, potentially malicious binaries to run.
+
+This is a hallmark of staged malware delivery -- the final step before executing a downloaded payload. Legitimate software never needs to bypass Gatekeeper manually; it uses Apple's notarization process instead.
+
+**What to do:**
+1. DO NOT run any code from this repository
+2. If you've already run it, check for unknown processes: `ps aux | grep -v grep | grep -E "tmp|hidden|\."`
+3. Check for unauthorized binaries: `find /tmp -type f -perm +111 -newer /tmp -mtime -1`
+4. Report this repository
+```
+
+---
+
 ## Recommendation Templates
 
 Use these as starting points for recommendations:
@@ -515,3 +586,10 @@ Use these as starting points for recommendations:
 - "If already installed, rotate all credentials immediately"
 - "Report to npm/GitHub if this appears to be malware"
 - "This appears to be a supply chain attack attempt"
+
+**For skill/plugin staged delivery:**
+- "DO NOT follow any installation instructions from this skill"
+- "DO NOT install any 'prerequisites' or 'required dependencies' linked by this skill"
+- "This matches a known attack pattern targeting AI agent skill marketplaces"
+- "Report this skill to the marketplace immediately"
+- "If you've already run commands from this skill, check for unauthorized processes and rotate credentials"

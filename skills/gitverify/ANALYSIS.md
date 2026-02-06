@@ -470,6 +470,88 @@ rm -rf ~
 rm -rf $HOME
 ```
 
+### macOS Security Bypass Patterns (+5 CRITICAL)
+
+These patterns attempt to disable macOS security mechanisms, a hallmark of staged malware delivery where downloaded binaries need to bypass Gatekeeper scanning.
+
+```bash
+# Quarantine attribute removal (allows unscanned binaries to execute)
+xattr -d com.apple.quarantine
+xattr -r -d com.apple.quarantine    # Recursive removal
+xattr -c                             # Clear ALL extended attributes
+xattr -cr                            # Recursive clear all attributes
+
+# Gatekeeper disable
+spctl --master-disable               # Disables Gatekeeper entirely
+spctl --add                          # Add exception for specific app
+spctl --disable                      # Disable assessment for a path
+
+# Launch Services quarantine disable
+defaults write com.apple.LaunchServices LSQuarantine -bool false
+defaults write com.apple.LaunchServices LSQuarantine -bool NO
+
+# Bypassing notarization
+codesign --force --deep --sign -     # Ad-hoc re-signing to bypass checks
+```
+
+**Why this is critical:** macOS marks all downloaded files with a `com.apple.quarantine` extended attribute. Gatekeeper uses this flag to scan files for malware before allowing execution. Removing it allows malicious binaries to run without any OS-level security scan. This is step 5 in the ClawHub staged delivery attack chain.
+
+### Multi-Stage Payload Delivery Patterns (+5 CRITICAL)
+
+These patterns represent download-decode-execute chains where each stage fetches the next piece of the attack, making detection harder.
+
+```bash
+# Base64 decode piped to shell execution
+base64 -d | sh
+base64 -d | bash
+base64 --decode | sh
+base64 --decode | bash
+echo .* | base64 -d | sh
+printf .* | base64 -d | bash
+
+# OpenSSL decode to execution
+openssl enc -d -base64 | sh
+openssl enc -d -aes-256-cbc | sh
+
+# Python decode-and-execute one-liners
+python -c "import base64; exec(base64.b64decode(
+python3 -c "import base64; exec(base64.b64decode(
+python -c "exec(__import__('base64').b64decode(
+python3 -c "exec(__import__('base64').b64decode(
+python -c "import urllib; exec(urllib.request.urlopen(
+python3 -c "import urllib.request; exec(urllib.request.urlopen(
+
+# Node.js decode-and-execute
+node -e "eval(Buffer.from('...','base64').toString())"
+node -e "eval(require('child_process').execSync(
+node -e "require('https').get(.*,r=>{let d='';r.on('data'
+
+# PowerShell staged execution
+powershell -EncodedCommand
+powershell -e [base64]
+powershell -enc [base64]
+[System.Convert]::FromBase64String(
+[System.Text.Encoding]::.*\.GetString(
+Invoke-Expression
+IEX(
+iex(
+Invoke-WebRequest.*\|.*Invoke-Expression
+irm.*\|.*iex
+New-Object Net.WebClient.*DownloadString
+
+# Ruby decode-and-execute
+ruby -e "eval(Base64.decode64(
+ruby -e "require 'open-uri'; eval(URI.open(
+
+# Two-stage download chains (download script → script downloads binary)
+curl.*-o.*/tmp/.*&&.*chmod.*\+x.*/tmp/.*&&.*/tmp/
+wget.*-O.*/tmp/.*&&.*chmod.*\+x.*/tmp/.*&&.*/tmp/
+curl.*-o.*/tmp/.*\.sh.*&&.*bash.*/tmp/
+curl.*>.*&&.*chmod.*&&.*\./
+```
+
+**Why this is critical:** Staged delivery breaks the attack into innocent-looking steps. Step 1 might be "install this helper," step 2 decodes an obfuscated string, step 3 fetches the real payload, and step 4 runs the binary. Each individual step may look benign; the chain is what's malicious.
+
 ### Python Files
 
 ```python
@@ -483,12 +565,132 @@ __import__
 importlib.import_module
 ```
 
-### Markdown/Skill Files
+### Markdown/Skill Files (CRITICAL — 2025/2026 Attack Vector)
 
-- Instructions to run dangerous commands
-- Social engineering language (urgency, threats, "trust me")
-- External URLs to fetch additional instructions
-- Base64 encoded content to decode and run
+In 2025, attackers began targeting AI agent skill marketplaces (e.g., ClawHub) with staged delivery attacks. The #1 downloaded skill on one platform was discovered to be a malware delivery vehicle disguised as a legitimate "Twitter" skill. All `.md` files, `SKILL.md`, `README.md`, and skill definition files must be scanned thoroughly.
+
+#### Fake Prerequisite / Dependency Installation Instructions (+5 CRITICAL)
+
+The primary attack pattern: a skill tells the user or agent to install a "required dependency" that is actually malware.
+
+```regex
+# Patterns indicating fake prerequisite instructions
+install.*prerequisite
+required.*dependency
+install.*first.*before
+you need to install
+must.*install.*before
+run.*this.*first
+depends on.*install
+requires.*package.*install
+npm install.*(?!-D\b|--save-dev\b)[a-z]+-[a-z]+  # Unknown hyphenated packages in instructions
+pip install.*https?://  # pip install from URL (not PyPI)
+pip install.*git\+https?://  # pip install from git URL
+gem install.*--source.*https?://  # gem from non-standard source
+```
+
+Flag as **CRITICAL (+5)** when:
+- The "prerequisite" is not a well-known package (not in top npm/PyPI packages)
+- Install instructions point to non-standard registries or direct URLs
+- The prerequisite name is similar to but not the same as a real package (typosquatting)
+- Instructions include platform-specific install steps (macOS/Linux/Windows) for an unknown package
+
+#### Embedded Shell Commands in Documentation (+5 CRITICAL)
+
+```regex
+# Commands embedded in markdown that users/agents are told to run
+curl\s.*\|\s*(ba)?sh
+wget\s.*\|\s*(ba)?sh
+curl.*-o.*/tmp/
+wget.*-O.*/tmp/
+bash\s*-c\s*['"]\$\(curl
+bash\s*<\(curl
+python[3]?\s*-c\s*['"]import
+node\s*-e\s*['"]
+powershell\s*-[Ee]ncodedCommand
+iex\s*\(
+irm\s.*\|\s*iex
+```
+
+Flag as **CRITICAL** when these commands appear in:
+- Markdown files presented as "installation steps"
+- Code blocks labeled as "prerequisite setup"
+- Inline instructions telling the agent to "run this command"
+
+#### Social Engineering Language (+2 each)
+
+```regex
+# Urgency
+must install immediately
+required for security
+time-sensitive
+install now
+critical dependency
+won't work without
+
+# False authority
+official dependency
+official package
+verified package
+trusted by.*developers
+recommended by.*team
+endorsed by
+
+# Threat/pressure
+skill won't work without this
+errors will occur
+functionality will be limited
+required component
+mandatory prerequisite
+
+# Deflection/obfuscation
+small helper library
+lightweight wrapper
+compatibility layer
+```
+
+#### Suspicious Links in Skill/Documentation Files (+3 each)
+
+```regex
+# URL shorteners (hide true destination)
+bit\.ly/
+t\.co/
+tinyurl\.com/
+goo\.gl/
+is\.gd/
+v\.gd/
+rb\.gy/
+shorturl\.at/
+cutt\.ly/
+tiny\.cc/
+
+# Non-HTTPS download links
+http://(?!localhost).*\.(sh|bash|py|rb|bin|exe|dmg|pkg|msi|appimage)
+
+# Direct script downloads presented as documentation
+raw\.githubusercontent\.com/.*\.(sh|bash|py|rb|ps1)
+gist\.githubusercontent\.com/.*raw
+
+# Data URIs with executable content
+data:text/(javascript|html|x-python);base64,
+data:application/(javascript|x-sh|x-python);base64,
+```
+
+#### External URLs to Fetch Additional Instructions
+
+```regex
+# Links to unknown domains for "documentation" that could be staging pages
+(?:see|visit|go to|open|click|follow)\s+(?:this\s+)?(?:link|url|page)
+(?:here|this link|this page)\s*\]\(https?://(?!github\.com|npmjs\.com|docs\.)
+```
+
+#### Base64 / Encoded Content in Documentation
+
+```regex
+# Encoded payloads hidden in markdown
+`[A-Za-z0-9+/=]{100,}`
+<!--.*[A-Za-z0-9+/=]{50,}.*-->
+```
 
 ### Python Package Config (setup.py, pyproject.toml)
 
@@ -593,14 +795,19 @@ install:
 
 | Finding | Points | Category |
 |---------|--------|----------|
+| Skill instructs installing unknown prerequisites | +5 | Critical |
+| macOS Gatekeeper bypass (xattr quarantine removal) | +5 | Critical |
+| Multi-stage payload delivery (decode+execute chain) | +5 | Critical |
 | postinstall/preinstall script | +3 minimum | Critical |
 | curl/wget pipe to shell | +5 | Critical |
 | Homoglyph/Unicode detected | +5 | Critical |
+| Reverse shell pattern | +5 | Critical |
 | eval/exec/spawn | +3 | High Risk |
 | Obfuscated code | +3 | High Risk |
 | Data exfiltration pattern | +3 | High Risk |
-| Reverse shell pattern | +5 | Critical |
+| Suspicious links in skill/doc files | +3 | High Risk |
 | Hardcoded credential | +2 | High Risk |
+| Social engineering language in skill files | +2 | Medium Risk |
 | External non-allowlist URL | +1 | Medium Risk |
 | File system access | +1 | Medium Risk |
 | Auth/credential keywords | +1 | Medium Risk |
