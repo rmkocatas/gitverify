@@ -262,14 +262,22 @@ Options:
 
 ### Step 4d: Docker Sandbox (If Available)
 
-1. Spin up isolated container
-2. Copy and install package
-3. Monitor:
-   - Network connections
-   - File system access
-   - Process spawning
+**Automated (preferred):** Run the sandbox automation script:
+```bash
+./scripts/gitverify-sandbox.sh <path-to-downloaded-archive>
+```
+This outputs structured JSON with `network_connections`, `processes`, `file_access`, `risk_findings`, `risk_score`, and `verdict`. Parse the JSON to populate the Layer 4 section of the report.
+
+If the script exits with an error JSON (`"error"` field is non-null), fall back to Tier 1 archive analysis only.
+
+**Manual fallback** (if scripts unavailable): See SANDBOX.md Tier 1/Tier 2 sections for step-by-step instructions.
+
+Steps the automated script performs:
+1. Spin up hardened isolated container (--cap-drop=ALL, --read-only, --no-new-privileges)
+2. Copy archive in and install package
+3. Monitor: network connections, file system access, process spawning
 4. Collect and analyze results
-5. Destroy container
+5. Destroy container (guaranteed via trap)
 
 ---
 

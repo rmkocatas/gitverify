@@ -39,6 +39,40 @@ Throughout this document, paths use `$GITVERIFY_TMP` as a placeholder. Substitut
 
 ---
 
+## Automated Docker Sandbox (Recommended)
+
+If Docker is installed, use the automation scripts for a single-command sandbox analysis:
+
+```bash
+./scripts/gitverify-sandbox.sh /path/to/archive.tar.gz
+```
+
+**What it does:**
+1. Checks Docker is installed and running
+2. Builds a monitoring image (one-time, cached after first run)
+3. Creates a hardened container (`--cap-drop=ALL`, `--read-only`, `--pids-limit=256`, `--no-new-privileges`)
+4. Copies the archive into the container (no host volume mounts)
+5. Starts three monitors: filesystem (`inotifywait`), network (`tcpdump`), processes (`ps`)
+6. Runs `npm install` inside the container
+7. Collects all monitoring data
+8. Destroys the container
+9. Analyzes results and outputs structured JSON to stdout
+
+**Configuration (environment variables):**
+```bash
+GITVERIFY_TIMEOUT=120    # seconds before hard-kill (default: 120)
+GITVERIFY_MEMORY=512m    # container memory limit (default: 512m)
+GITVERIFY_CPU=0.5        # container CPU limit (default: 0.5)
+```
+
+**Output:** Structured JSON with fields: `network_connections`, `processes`, `file_access`, `risk_findings`, `risk_score`, `verdict`. See the JSON schema in the plan documentation.
+
+**Error handling:** If Docker is not installed or not running, the script outputs an error JSON and exits. The Claude Code agent should fall back to manual Tier 1 archive analysis below.
+
+**Security:** The container has zero host filesystem access (no `-v` mounts), all writable areas are RAM-based tmpfs, all capabilities are dropped except NET_RAW (for tcpdump), and the container is killed + removed on exit via a `trap cleanup EXIT`.
+
+---
+
 ## Tier 1: Archive Analysis (Default)
 
 Works on any system, no setup required. Downloads and analyzes packages WITHOUT executing them.

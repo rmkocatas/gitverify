@@ -74,17 +74,19 @@ Generates a StackBlitz link to test code in your browser.
 Downloads and deeply analyzes the package.
 
 **Tier 1 - Tarball Analysis (Always Available):**
-- Downloads package without executing (`npm pack`)
+- Downloads package via GitHub archive API or npm registry tarball (no code executed)
 - Traces what install scripts WOULD do
 - Scans all extracted files
 - Works on any system, no setup required
 
-**Tier 2 - Docker Sandbox (Auto-Enabled if Docker installed):**
-- Runs package in isolated container
-- Monitors actual network connections
-- Tracks file system access
-- Captures spawned processes
-- 100% isolated from your system
+**Tier 2 - Automated Docker Sandbox (Auto-Enabled if Docker installed):**
+- Single command: `./scripts/gitverify-sandbox.sh <archive>`
+- Hardened container (--cap-drop=ALL, --read-only, --pids-limit=256)
+- Monitors actual network connections (tcpdump)
+- Tracks file system access (inotifywait)
+- Captures spawned processes (ps polling)
+- Outputs structured JSON with risk score and verdict
+- 100% isolated from your system - zero host filesystem access
 
 ## Docker Setup (Optional but Recommended)
 
@@ -107,8 +109,10 @@ Would you like to install Docker for deeper scanning?
 4. Docker starts automatically
 
 **Linux:**
+Follow the official Docker installation guide for your distribution:
+https://docs.docker.com/engine/install/
+
 ```bash
-curl -fsSL https://get.docker.com | sh
 sudo usermod -aG docker $USER
 # Log out and back in
 ```
@@ -205,13 +209,17 @@ GitVerify only fetches publicly available information. It does not:
 ## Files
 
 ```
-gitverify-skill/
+gitverify/
 ├── skills/gitverify/
 │   ├── SKILL.md        # Main workflow with layer selection
 │   ├── ANALYSIS.md     # Static analysis patterns
 │   ├── HOMOGLYPHS.md   # Unicode attack detection
 │   ├── SANDBOX.md      # Tarball + Docker sandbox
 │   └── REPORT.md       # Report generation
+├── scripts/
+│   ├── gitverify-sandbox.sh          # Automated Docker sandbox orchestrator
+│   ├── sandbox-internal-monitor.sh   # In-container monitor (fs, net, proc)
+│   └── sandbox-analyze-results.sh    # Result analysis + JSON output
 ├── README.md
 └── LICENSE
 ```
